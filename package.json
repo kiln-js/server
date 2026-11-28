@@ -1,6 +1,6 @@
 {
     "name": "@kiln-js/server",
-    "version": "0.2.0-hotfix",
+    "version": "0.3.0",
     "type": "module",
     "exports": {
         ".": {
