@@ -1,7 +1,9 @@
 import { createHandler } from "./render";
 import { defaultTemplate } from "./template";
 import { withSecurity, type SecurityOptions } from "./security";
-import type { ApiRoute, KilnAssets, RouteEntry, Specials } from "./types";
+import { ACTION_ENDPOINT, handleServerActionRequest } from "./actions";
+import { composeMiddleware, type MiddlewareInput } from "./middleware";
+import type { ActionModuleRoute, ApiRoute, KilnAssets, RouteEntry, Specials } from "./types";
 
 export interface AppOptions {
   routes?: RouteEntry[];
@@ -13,6 +15,10 @@ export interface AppOptions {
   defaultTitle?: string;
   // CSRF and CORS for every request. Off by default, so existing forms keep working.
   security?: SecurityOptions;
+  // Modules that call defineAction(). Loaded on the first action request.
+  actions?: ActionModuleRoute[];
+  // Runs before routing, in order. Each entry is a handler or a defineMiddleware() result.
+  middleware?: MiddlewareInput[];
 }
 
 const injected = <T>(key: string): T | undefined => (globalThis as Record<string, unknown>)[key] as T | undefined;
@@ -35,5 +41,29 @@ export function createAppHandler(options: AppOptions) {
     defaultTitle: options.defaultTitle ?? "Kiln App",
   });
 
-  return withSecurity(handler, options.security ?? {});
+  const actionModules = options.actions ?? injected<ActionModuleRoute[]>("__KILN_ACTIONS__") ?? [];
+  let actionsReady: Promise<void> | undefined;
+  const loadActions = () => {
+    actionsReady ??= Promise.all(actionModules.map((m) => m.load())).then(
+      () => undefined,
+      (error) => {
+        actionsReady = undefined; // allow a retry after a failed import
+        throw error;
+      }
+    );
+    return actionsReady;
+  };
+
+  const routed = async (request: Request): Promise<Response> => {
+    if (new URL(request.url).pathname === ACTION_ENDPOINT) {
+      await loadActions();
+      return handleServerActionRequest(request);
+    }
+    return handler(request);
+  };
+
+  const secured = withSecurity(routed, options.security ?? {});
+  const middleware = options.middleware ?? [];
+  if (middleware.length === 0) return secured;
+  return composeMiddleware(middleware, (request) => secured(request));
 }

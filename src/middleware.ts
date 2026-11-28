@@ -31,6 +31,9 @@ export interface MiddlewareDefinition {
   handler: MiddlewareHandler;
 }
 
+// Anything the pipeline accepts: a bare handler or a full definition.
+export type MiddlewareInput = MiddlewareDefinition | MiddlewareHandler;
+
 export interface MiddlewareTraceStep {
   name: string;
   matched: boolean;
@@ -105,7 +108,7 @@ function cloneWithHeaders(response: Response, extraHeaders: Headers): Response {
  * Composes an ordered list of Kiln middlewares around a core request handler.
  */
 export function composeMiddleware(
-  middlewares: (MiddlewareDefinition | MiddlewareHandler)[],
+  middlewares: MiddlewareInput[],
   finalHandler: (request: Request, locals: Record<string, unknown>) => Promise<Response>
 ): (request: Request) => Promise<Response> {
   const normalized = middlewares.map((m) => defineMiddleware(m));
@@ -119,7 +122,7 @@ export function composeMiddleware(
  * Runs the middleware pipeline and records step-by-step telemetry trace data.
  */
 export async function runMiddlewarePipeline(
-  middlewares: (MiddlewareDefinition | MiddlewareHandler)[],
+  middlewares: MiddlewareInput[],
   initialRequest: Request,
   finalHandler: (request: Request, locals: Record<string, unknown>) => Promise<Response>
 ): Promise<MiddlewarePipelineResult> {
@@ -464,8 +467,8 @@ export function createRateLimitMiddleware(options: RateLimitMiddlewareOptions = 
       const key = options.keyGenerator
         ? options.keyGenerator(ctx.request, ctx.url)
         : ctx.request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-          ctx.request.headers.get("x-client-ip") ??
-          "127.0.0.1";
+        ctx.request.headers.get("x-client-ip") ??
+        "127.0.0.1";
 
       let bucket = rateLimitStore.get(key);
       if (!bucket || now >= bucket.resetAt) {

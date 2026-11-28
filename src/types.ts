@@ -68,3 +68,11 @@ export interface KilnContext {
   notFound(): Promise<string>;
   defaultTitle?: string;
 }
+
+// A module that calls defineAction(). Importing it registers its actions.
+export interface ActionModuleRoute {
+  // Source file, for error messages.
+  file?: string;
+  // Imports the module. The build plugin generates one loader per actions file.
+  load: () => Promise<unknown>;
+}

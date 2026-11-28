@@ -19,7 +19,8 @@
     "repository": "github:kiln-js/server",
     "homepage": "https://kiln-js.vercel.app",
     "dependencies": {
-        "@kiln-js/core": "*"
+        "@kiln-js/core": "*",
+        "@kiln-js/cache": "*"
     },
     "peerDependencies": {
         "react": ">=18",

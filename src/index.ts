@@ -7,3 +7,5 @@ export { parseForm, readBody } from "./forms";
 export { HttpError, notFound, forbidden, redirect, island, defer, Await } from "@kiln-js/core";
 export type { Deferred } from "@kiln-js/core";
 export type * from "./types";
+export * from "./actions";
+export * from "./middleware";
