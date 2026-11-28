@@ -16,6 +16,8 @@
         "test": "bun test",
         "typecheck": "tsc -p tsconfig.json --noEmit"
     },
+    "repository": "github:kiln-js/server",
+    "homepage": "https://kiln-js.vercel.app",
     "dependencies": {
         "@kiln-js/core": "*"
     },
