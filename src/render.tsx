@@ -25,6 +25,24 @@ const escapeHtml = (s: string) =>
 const wantsJson = (request: Request) => (request.headers.get("accept") ?? "").includes("application/json");
 const isDev = () => (globalThis as { __KILN_DEV__?: boolean }).__KILN_DEV__ === true;
 
+// Resolves a loader once per handler. Dev rebuilds the handler after app/
+// changes, so this does not freeze routes across reloads. A rejected load
+// is forgotten so the next request can retry.
+function once<T>(load: () => T | Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  return () => {
+    if (!pending) {
+      pending = Promise.resolve()
+        .then(load)
+        .catch((err) => {
+          pending = undefined;
+          throw err;
+        });
+    }
+    return pending;
+  };
+}
+
 interface PageRender {
   route: RouteEntry;
   mod: PageModule;
@@ -40,12 +58,20 @@ interface PageRender {
 }
 
 export function createHandler(ctx: KilnContext) {
+  const manifest = once(ctx.manifest);
+  const api = ctx.api ? once(ctx.api) : undefined;
+  const template = once(ctx.template);
+  const assets = once(ctx.assets);
+  const notFound = once(ctx.notFound);
+  const specials = once(() => (ctx.specials ? ctx.specials() : { errors: [], notFounds: [] }));
+  const frozen: KilnContext = { ...ctx, manifest, api, template, assets, notFound, specials };
+
   return async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
-      return await dispatch(request, url, ctx);
+      return await dispatch(request, url, frozen);
     } catch (err) {
-      if (err instanceof HttpError) return httpErrorResponse(err, request, url, ctx);
+      if (err instanceof HttpError) return httpErrorResponse(err, request, url, frozen);
       throw err;
     }
   };
@@ -53,7 +79,6 @@ export function createHandler(ctx: KilnContext) {
 
 async function dispatch(request: Request, url: URL, ctx: KilnContext): Promise<Response> {
   const routes = await ctx.manifest();
-  const specials = await loadSpecials(ctx);
 
   if (url.pathname === DATA_PATH) return dataResponse(request, url, routes);
 
@@ -63,7 +88,7 @@ async function dispatch(request: Request, url: URL, ctx: KilnContext): Promise<R
   }
 
   const match = matchRoute(routes, url.pathname);
-  if (!match) return notFoundResponse(request, url, ctx, specials);
+  if (!match) return notFoundResponse(request, url, ctx, await loadSpecials(ctx));
 
   const mod = match.route.load ? await match.route.load() : null;
 
@@ -75,7 +100,7 @@ async function dispatch(request: Request, url: URL, ctx: KilnContext): Promise<R
   try {
     return await pageResponse(match.route, match.params, request, url, ctx, mod);
   } catch (err) {
-    return errorPageOr(err, request, url, ctx, specials);
+    return errorPageOr(err, request, url, ctx, await loadSpecials(ctx));
   }
 }
 

@@ -23,6 +23,19 @@ export interface AppOptions {
 
 const injected = <T>(key: string): T | undefined => (globalThis as Record<string, unknown>)[key] as T | undefined;
 
+// Avoid `new URL` on the action check. The benchmark path is a plain GET page.
+function pathnameOf(url: string): string {
+  const proto = url.indexOf("://");
+  const start = proto === -1 ? 0 : url.indexOf("/", proto + 3);
+  if (start < 0) return "/";
+  let stop = url.length;
+  const q = url.indexOf("?", start);
+  const h = url.indexOf("#", start);
+  if (q !== -1) stop = q;
+  if (h !== -1 && h < stop) stop = h;
+  return url.slice(start, stop);
+}
+
 export function createAppHandler(options: AppOptions) {
   const routes = options.routes ?? injected<RouteEntry[]>("__KILN_ROUTES__");
   if (!routes) {
@@ -55,7 +68,7 @@ export function createAppHandler(options: AppOptions) {
   };
 
   const routed = async (request: Request): Promise<Response> => {
-    if (new URL(request.url).pathname === ACTION_ENDPOINT) {
+    if (pathnameOf(request.url) === ACTION_ENDPOINT) {
       await loadActions();
       return handleServerActionRequest(request);
     }

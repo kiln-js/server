@@ -9,7 +9,7 @@
 // 5. Redirects
 // 6. Custom headers
 
-import { matchRoute, redirect as kilnRedirect } from "@kiln-js/core";
+import { HttpError, matchRoute, redirect as kilnRedirect } from "@kiln-js/core";
 
 export interface MiddlewareContext {
   request: Request;
@@ -108,10 +108,13 @@ function cloneWithHeaders(response: Response, extraHeaders: Headers): Response {
  * Composes an ordered list of Kiln middlewares around a core request handler.
  */
 export function composeMiddleware(
-  middlewares: MiddlewareInput[],
+  middlewares: Array<MiddlewareInput | Middleware>,
   finalHandler: (request: Request, locals: Record<string, unknown>) => Promise<Response>
 ): (request: Request) => Promise<Response> {
-  const normalized = middlewares.map((m) => defineMiddleware(m));
+  if (middlewares.length > 0 && middlewares.every(isFastMiddleware)) {
+    return composeFast(middlewares as Middleware[], (request) => finalHandler(request, {}));
+  }
+  const normalized = (middlewares as MiddlewareInput[]).map((m) => defineMiddleware(m));
   return async (request: Request): Promise<Response> => {
     const result = await runMiddlewarePipeline(normalized, request, finalHandler);
     return result.response;
@@ -140,13 +143,16 @@ export async function runMiddlewarePipeline(
 
   const dispatchIndex = async (index: number, req: Request): Promise<Response> => {
     if (index >= normalized.length) {
-      const finalReq = new Request(req.url, {
-        method: req.method,
-        headers: requestHeaders,
-        body: req.method !== "GET" && req.method !== "HEAD" ? req.clone().body : undefined,
-        // @ts-expect-error duplex is needed for Node readable stream bodies when present
-        duplex: "half",
-      });
+      const finalReq =
+        req.method === "GET" || req.method === "HEAD"
+          ? new Request(req.url, { method: req.method, headers: requestHeaders })
+          : new Request(req.url, {
+              method: req.method,
+              headers: requestHeaders,
+              body: req.body,
+              // @ts-expect-error duplex is needed for Node readable stream bodies when present
+              duplex: "half",
+            });
       const baseRes = await finalHandler(finalReq, locals);
       return cloneWithHeaders(baseRes, responseHeaders);
     }
@@ -174,7 +180,7 @@ export async function runMiddlewarePipeline(
         action: "skipped",
         durationMs: 0,
         addedHeaders: {},
-        note: `Path ${url.pathname} did not match ${JSON.stringify(mw.matcher)}`,
+        note: `Path did not match`,
       });
       return dispatchIndex(index + 1, req);
     }
@@ -227,7 +233,7 @@ export async function runMiddlewarePipeline(
       if (beforeHeaders.get(k) !== v) addedHeaders[k] = v;
     });
     response.headers.forEach((v, k) => {
-      if (!beforeHeaders.has(k) && k.startsWith("x-") || k.startsWith("access-control-") || k === "location" || k === "retry-after") {
+      if (!beforeHeaders.has(k) && (k.startsWith("x-") || k.startsWith("access-control-") || k === "location" || k === "retry-after")) {
         addedHeaders[k] = v;
       }
     });
@@ -474,6 +480,13 @@ export function createRateLimitMiddleware(options: RateLimitMiddlewareOptions = 
       if (!bucket || now >= bucket.resetAt) {
         bucket = { count: 0, resetAt: now + windowMs };
         rateLimitStore.set(key, bucket);
+        // Expired keys used to live forever. The map grew without bound and
+        // full GC pauses showed up as latency spikes.
+        if (rateLimitStore.size > 4096) {
+          for (const [k, v] of rateLimitStore) {
+            if (v.resetAt <= now) rateLimitStore.delete(k);
+          }
+        }
       }
 
       bucket.count++;
@@ -653,4 +666,154 @@ export function createHeadersMiddleware(options: CustomHeadersMiddlewareOptions 
       return ctx.next();
     },
   });
+}
+
+// ---- Fast middleware (req, next) ------------------------------------------
+// The context pipeline above records a trace and is meant for diagnostics.
+// Routing middleware uses this shape so a request does not allocate a trace,
+// a URL per step, or a cloned body.
+
+export type Next = () => Promise<Response>;
+export type MiddlewareFn = (req: Request, next: Next) => Promise<Response> | Response;
+export interface ScopedMiddleware {
+  paths?: string | string[];
+  run: MiddlewareFn;
+}
+export type Middleware = MiddlewareFn | ScopedMiddleware;
+
+const fastBuckets = new Map<string, RateLimitBucket>();
+
+function segmentPrefix(pathname: string, prefix: string): boolean {
+  if (pathname === prefix) return true;
+  const base = prefix.endsWith("/") ? prefix : prefix + "/";
+  return pathname.startsWith(base);
+}
+
+function pathsMatch(pathname: string, paths?: string | string[]): boolean {
+  if (!paths) return true;
+  const list = Array.isArray(paths) ? paths : [paths];
+  for (const p of list) {
+    if (segmentPrefix(pathname, p)) return true;
+  }
+  return false;
+}
+
+function isFastMiddleware(m: MiddlewareInput | Middleware): m is Middleware {
+  if (typeof m === "function") return m.length !== 1;
+  return !!m && typeof m === "object" && "run" in m && typeof (m as ScopedMiddleware).run === "function";
+}
+
+export function composeFast(
+  middlewares: Middleware[],
+  finalHandler: (request: Request) => Promise<Response>
+): (request: Request) => Promise<Response> {
+  return async (request) => {
+    const pathname = pathnameOfFast(request.url);
+    let index = 0;
+
+    const dispatch = (): Promise<Response> => {
+      while (index < middlewares.length) {
+        const mw = middlewares[index++];
+        const fn = typeof mw === "function" ? mw : mw.run;
+        const paths = typeof mw === "function" ? undefined : mw.paths;
+        if (!pathsMatch(pathname, paths)) continue;
+        let used = false;
+        const next: Next = () => {
+          if (used) throw new Error("next() more than once");
+          used = true;
+          return dispatch();
+        };
+        return Promise.resolve(fn(request, next));
+      }
+      return finalHandler(request);
+    };
+
+    try {
+      return await dispatch();
+    } catch (err) {
+      if (err instanceof HttpError) {
+        const acceptsJson =
+          pathname.startsWith("/api/") || (request.headers.get("accept") ?? "").includes("application/json");
+        if (acceptsJson) return Response.json({ error: err.message }, { status: err.status });
+        return new Response(err.message, {
+          status: err.status,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      }
+      throw err;
+    }
+  };
+}
+
+function pathnameOfFast(url: string): string {
+  const proto = url.indexOf("://");
+  const start = proto === -1 ? 0 : url.indexOf("/", proto + 3);
+  if (start < 0) return "/";
+  let stop = url.length;
+  const q = url.indexOf("?", start);
+  if (q !== -1) stop = q;
+  return url.slice(start, stop);
+}
+
+export function setHeaders(headers: Record<string, string>): MiddlewareFn {
+  return async (_req, next) => {
+    const res = await next();
+    const merged = new Headers(res.headers);
+    for (const [key, value] of Object.entries(headers)) {
+      if (key.toLowerCase() === "set-cookie") merged.append(key, value);
+      else merged.set(key, value);
+    }
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: merged });
+  };
+}
+
+export function rateLimit(options: {
+  limit: number;
+  windowMs: number;
+  key?: (req: Request) => string | null;
+}): MiddlewareFn {
+  return async (req, next) => {
+    const key = options.key ? options.key(req) : "global";
+    if (key == null) return next();
+    const now = Date.now();
+    let bucket = fastBuckets.get(key);
+    if (!bucket || now >= bucket.resetAt) {
+      bucket = { count: 0, resetAt: now + options.windowMs };
+      fastBuckets.set(key, bucket);
+      if (fastBuckets.size > 4096) {
+        for (const [k, v] of fastBuckets) if (v.resetAt <= now) fastBuckets.delete(k);
+      }
+    }
+    bucket.count++;
+    if (bucket.count > options.limit) {
+      const retry = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+      return new Response("Too Many Requests", {
+        status: 429,
+        headers: { "retry-after": String(retry), "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+    return next();
+  };
+}
+
+export function redirects(rules: Record<string, string | { to: string; status?: number }>): MiddlewareFn {
+  return (req, next) => {
+    const path = pathnameOfFast(req.url);
+    const rule = rules[path];
+    if (!rule) return next();
+    const to = typeof rule === "string" ? rule : rule.to;
+    const status = typeof rule === "string" ? 301 : (rule.status ?? 301);
+    return new Response(null, { status, headers: { location: to } });
+  };
+}
+
+export function logRequests(options: { log?: (line: string) => void } = {}): MiddlewareFn {
+  const write = options.log ?? ((line: string) => console.log(line));
+  return async (req, next) => {
+    const started = performance.now();
+    const res = await next();
+    const ms = Math.round(performance.now() - started);
+    write(`${req.method} ${pathnameOfFast(req.url)} ${res.status} ${ms}ms`);
+    return res;
+  };
 }
