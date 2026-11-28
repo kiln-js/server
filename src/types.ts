@@ -1,4 +1,3 @@
-// packages/server/src/types.ts
 import type { ComponentType } from "react";
 
 export type RenderMode = "universal" | "server" | "client";
@@ -8,9 +7,14 @@ export interface LoaderContext {
   request: Request;
 }
 
+export type ActionContext = LoaderContext;
+
 export interface PageModule {
   default: ComponentType<any>;
   loader?: (ctx: LoaderContext) => unknown;
+  action?: (ctx: ActionContext) => unknown;
+  // Seconds a rendered page may be cached at the CDN. Requests with cookies are never cached.
+  revalidate?: number;
 }
 
 export interface LayoutModule {
@@ -22,6 +26,18 @@ export interface RouteEntry {
   mode: RenderMode;
   load: (() => Promise<PageModule>) | null;
   layouts: (() => Promise<LayoutModule>)[];
+}
+
+// _error.tsx and _not-found.tsx files, matched by folder.
+export interface SpecialRoute {
+  pattern: string;
+  load: () => Promise<{ default: ComponentType<any> }>;
+  layouts: (() => Promise<LayoutModule>)[];
+}
+
+export interface Specials {
+  errors: SpecialRoute[];
+  notFounds: SpecialRoute[];
 }
 
 export interface ApiContext {
@@ -46,6 +62,7 @@ export interface KilnAssets {
 export interface KilnContext {
   manifest(): Promise<RouteEntry[]>;
   api?(): Promise<ApiRoute[]>;
+  specials?(): Promise<Specials>;
   template(): Promise<string>;
   assets(): Promise<KilnAssets>;
   notFound(): Promise<string>;
