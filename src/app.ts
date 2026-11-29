@@ -19,7 +19,11 @@ export interface AppOptions {
   actions?: ActionModuleRoute[];
   // Runs before routing, in order. Each entry is a handler or a defineMiddleware() result.
   middleware?: MiddlewareInput[];
+  // Serves /__kiln/image. Pass createImageHandler() from @kiln-js/image.
+  image?: (request: Request) => Promise<Response>;
 }
+
+const IMAGE_ENDPOINT = "/__kiln/image";
 
 const injected = <T>(key: string): T | undefined => (globalThis as Record<string, unknown>)[key] as T | undefined;
 
@@ -68,9 +72,19 @@ export function createAppHandler(options: AppOptions) {
   };
 
   const routed = async (request: Request): Promise<Response> => {
-    if (pathnameOf(request.url) === ACTION_ENDPOINT) {
+    const path = pathnameOf(request.url);
+    if (path === ACTION_ENDPOINT) {
       await loadActions();
       return handleServerActionRequest(request);
+    }
+    if (path === IMAGE_ENDPOINT) {
+      if (!options.image) {
+        return Response.json(
+          { error: "Image optimization is not enabled. Pass image: createImageHandler() to createAppHandler." },
+          { status: 404 }
+        );
+      }
+      return options.image(request);
     }
     return handler(request);
   };
