@@ -1,7 +1,7 @@
 # Changelog
 
 This repository is part of the [Kiln](https://github.com/kiln-js/kiln) monorepo and
-is released in lockstep with it. This checkout is **@kiln-js/server 0.4.3**.
+is released in lockstep with it. This checkout is **@kiln-js/server 0.4.4**.
 
 The full framework changelog follows.
 
