@@ -1,35 +1,41 @@
 {
-    "name": "@kiln-js/server",
-    "version": "0.4.4",
-    "type": "module",
-    "exports": {
-        ".": {
-            "types": "./dist/index.d.ts",
-            "import": "./dist/index.js"
-        }
-    },
-    "files": [
-        "dist"
-    ],
-    "scripts": {
-        "build": "bun build ./src/index.ts --outdir ./dist --target bun --external react --external react-dom && tsc -p tsconfig.json --emitDeclarationOnly",
-        "test": "bun test",
-        "typecheck": "tsc -p tsconfig.json --noEmit"
-    },
-    "repository": "github:kiln-js/server",
-    "homepage": "https://kiln-js.vercel.app",
-    "dependencies": {
-        "@kiln-js/core": "*",
-        "@kiln-js/cache": "*"
-    },
-    "peerDependencies": {
-        "react": ">=18",
-        "react-dom": ">=18"
-    },
-    "devDependencies": {
-        "@types/react": "^18.3.0",
-        "@types/react-dom": "^18.3.0",
-        "react": "^18.3.1",
-        "react-dom": "^18.3.1"
-    }
+    "name":  "@kiln-js/server",
+    "version":  "0.4.4",
+    "type":  "module",
+    "exports":  {
+                    ".":  {
+                              "types":  "./dist/index.d.ts",
+                              "import":  "./dist/index.js"
+                          }
+                },
+    "files":  [
+                  "dist"
+              ],
+    "scripts":  {
+                    "build":  "bun build ./src/index.ts --outdir ./dist --target bun --external react --external react-dom \u0026\u0026 tsc -p tsconfig.json --emitDeclarationOnly",
+                    "test":  "bun test",
+                    "typecheck":  "tsc -p tsconfig.json --noEmit"
+                },
+    "dependencies":  {
+                         "@kiln-js/core":  "^0.4.4",
+                         "@kiln-js/cache":  "^0.4.4"
+                     },
+    "peerDependencies":  {
+                             "react":  "\u003e=18",
+                             "react-dom":  "\u003e=18"
+                         },
+    "devDependencies":  {
+                            "@types/react":  "^18.3.0",
+                            "@types/react-dom":  "^18.3.0",
+                            "react":  "^18.3.1",
+                            "react-dom":  "^18.3.1"
+                        },
+    "repository":  {
+                       "type":  "git",
+                       "url":  "git+https://github.com/kiln-js/server.git"
+                   },
+    "homepage":  "https://github.com/kiln-js/server#readme",
+    "bugs":  {
+                 "url":  "https://github.com/kiln-js/server/issues"
+             }
 }
