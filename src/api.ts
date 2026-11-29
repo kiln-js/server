@@ -1,19 +1,16 @@
 // packages/server/src/api.ts
 import { matchRoute } from "@kiln-js/core";
-import type { ApiContext, ApiRoute } from "./types";
+import type { ApiContext, ApiModule, ApiRoute } from "./types";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
 
-// Returns null when no API route matches, so the page router can take over.
-export async function handleApi(
+// Runs an already-matched API route. The caller supplies the match so the
+// route table is not re-scanned on every request.
+export async function handleApiRoute(
   request: Request,
-  pathname: string,
-  routes: ApiRoute[]
-): Promise<Response | null> {
-  const match = matchRoute(routes, pathname);
-  if (!match) return null;
-
-  const mod = await match.route.load();
+  match: { route: ApiRoute; params: Record<string, string> },
+  mod: ApiModule
+): Promise<Response> {
   const method = request.method.toUpperCase();
 
   let handler = mod[method];
@@ -33,4 +30,16 @@ export async function handleApi(
   if (result instanceof Response) return result;
   if (result === undefined) return new Response(null, { status: 204 });
   return Response.json(result);
+}
+
+// Returns null when no API route matches, so the page router can take over.
+export async function handleApi(
+  request: Request,
+  pathname: string,
+  routes: ApiRoute[]
+): Promise<Response | null> {
+  const match = matchRoute(routes, pathname);
+  if (!match) return null;
+  const mod = await match.route.load();
+  return handleApiRoute(request, match, mod);
 }

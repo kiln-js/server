@@ -75,8 +75,10 @@ export function createAppHandler(options: AppOptions) {
     return handler(request);
   };
 
-  const secured = withSecurity(routed, options.security ?? {});
+  const security = options.security ?? {};
+  const hasSecurity = Boolean(security.cors || security.csrf);
+  const core = hasSecurity ? withSecurity(routed, security) : routed;
   const middleware = options.middleware ?? [];
-  if (middleware.length === 0) return secured;
-  return composeMiddleware(middleware, (request) => secured(request));
+  if (middleware.length === 0) return core;
+  return composeMiddleware(middleware, (request) => core(request));
 }

@@ -155,6 +155,10 @@ export function withSecurity(
     const cors = options.cors ? normalizeCors(options.cors === true ? {} : options.cors) : null;
     const csrf = options.csrf ? { exempt: (options.csrf === true ? {} : options.csrf).exempt ?? [] } : null;
 
+    // Nothing configured: hand the handler back untouched so requests skip a
+    // wrapper and its per-request URL parse.
+    if (!cors && !csrf) return handler;
+
     return async (request: Request): Promise<Response> => {
         const url = new URL(request.url);
         const corsPath = cors !== null && cors.paths.some((p) => url.pathname.startsWith(p));
