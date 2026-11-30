@@ -1,7 +1,7 @@
 # Changelog
 
 This repository is part of the [Kiln](https://github.com/kiln-js/kiln) monorepo and
-is released in lockstep with it. This checkout is **@kiln-js/server 0.4.4**.
+is released in lockstep with it. This checkout is **@kiln-js/server 0.4.7**.
 
 The full framework changelog follows.
 
@@ -12,6 +12,29 @@ All notable changes to Kiln are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Every package in the monorepo is
 released together under one version.
  
+## [0.4.7] - 2026-11-30
+
+### Changed
+
+- **`@kiln-js/cli`**: commands are loaded on demand. `kiln`, `kiln --help`, and
+  `kiln --version` no longer load Vite, the Kiln config, or command code, so
+  they start instantly.
+- **`@kiln-js/cli`**: running `kiln` with no arguments prints a grouped home
+  screen with every command and suggested next steps for the current folder.
+- **`@kiln-js/cli`**: an unknown command prints the closest command name instead
+  of a stack trace.
+- **`@kiln-js/cli`**: `kiln build` runs the client and server bundles in
+  parallel.
+- **`@kiln-js/cli`**: the client build emits a single stylesheet linked in
+  `<head>`, so page CSS applies before JavaScript runs.
+- **`@kiln-js/cli`**: `kiln start` preloads the entry's static chunks and links
+  the single stylesheet from the manifest.
+
+### Fixed
+
+- **`@kiln-js/cli`**: the CLI version is read from `package.json` at startup, so
+  it matches the published package instead of being hardcoded in the source.
+
 ## [0.4.3] - 2026-11-29
 
 ### Fixed
