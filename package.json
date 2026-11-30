@@ -1,6 +1,6 @@
 {
     "name": "@kiln-js/server",
-    "version": "0.4.7-b",
+    "version": "0.4.8",
     "type": "module",
     "exports": {
         ".": {
